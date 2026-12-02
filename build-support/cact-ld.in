@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+#
+# cact-ld — the CactOS linker wrapper for the HarfBuzz port.
+#
+# clang is told `-fuse-ld=<this>` (through the cross file's link args), so every
+# link clang performs — HarfBuzz's real shared objects *and* Meson's little
+# compile+link probes — goes through here.  For a shared object the wrapper
+# supplies the three things CactOS needs and HarfBuzz does not:
+#
+#   * a fixed link-time base, from the table below, injected as a generated
+#     linker script (the loader maps every image at its link-time address);
+#   * a non-versioned soname (cactfs carries no symlinks, and ld.so resolves the
+#     exact DT_NEEDED name);
+#   * this image's own __dso_handle (a .so links no C runtime crt).
+#
+# It also drops clang's host library search paths, any version script and the
+# -lm/-lpthread family: CactOS folds those into clibc.so, which the link passes
+# by path, and leaving clang's -L/usr/... in place would let a link probe or the
+# real link resolve a symbol against the host's glibc.
+#
+# A link that is not one of these images (a Meson probe executable) gets `-e
+# main` instead, because -nostdlib also drops the C runtime entry point.
+#
+# Regenerate with the port's configure.sh (absolute paths substituted below).
+set -eu
+
+LD=@LD@
+SCRIPT_IN=@SCRIPT_IN@
+DSO=@DSO@
+
+argv=("$@")
+n=${#argv[@]}
+kept=()
+out=""
+shared=0
+
+i=0
+while [ "$i" -lt "$n" ]; do
+  a=${argv[$i]:-}
+  case "$a" in
+    -o) out=${argv[$((i + 1))]:-}; kept+=("$a" "$out"); i=$((i + 2)); continue ;;
+    -shared) shared=1 ;;
+    -soname | -h) i=$((i + 2)); continue ;;
+    -soname=* | -h=*) i=$((i + 1)); continue ;;
+    --version-script) i=$((i + 2)); continue ;;
+    --version-script=*) i=$((i + 1)); continue ;;
+    -L)
+      p=${argv[$((i + 1))]:-}
+      case "$p" in
+        /usr* | /lib* | /etc*) i=$((i + 2)); continue ;;
+        *) kept+=("$a" "$p"); i=$((i + 2)); continue ;;
+      esac
+      ;;
+    -L*) p=${a#-L}; case "$p" in /usr* | /lib* | /etc*) i=$((i + 1)); continue ;; esac ;;
+    -lm | -lpthread | -ldl | -lrt | -lutil | -lc) i=$((i + 1)); continue ;;
+  esac
+  kept+=("$a")
+  i=$((i + 1))
+done
+
+base=${out##*/}
+addr=""
+soname=""
+case "$base" in
+  libharfbuzz-subset.so*) addr=0x72800000; soname=libharfbuzz-subset.so ;;
+  libharfbuzz.so*)        addr=0x72000000; soname=libharfbuzz.so ;;
+esac
+
+if [ -n "$addr" ]; then
+  ldscript=${TMPDIR:-/tmp}/cact-ld-$base.ld
+  sed "s/@base@/$addr/" "$SCRIPT_IN" > "$ldscript"
+  exec "$LD" ${kept[@]+"${kept[@]}"} -T "$ldscript" "-soname=$soname" "$DSO"
+fi
+
+if [ "$shared" = 1 ]; then
+  exec "$LD" ${kept[@]+"${kept[@]}"}
+fi
+exec "$LD" ${kept[@]+"${kept[@]}"} -e main

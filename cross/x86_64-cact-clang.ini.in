@@ -1,0 +1,51 @@
+# Meson cross file for CactOS userspace (x86_64, freestanding) — TEMPLATE.
+#
+# This is a .in template: HarfBuzz's build needs the sibling repos' absolute
+# paths, and a Meson machine file has no way to compute a path relative to
+# itself, so configure.sh substitutes them and writes
+# cross/x86_64-cact-clang.ini (generated, not committed).  Run ./configure.sh
+# rather than meson directly.
+#
+# HarfBuzz keeps upstream's Meson build; it is C++ (the public API is C, the
+# implementation is C++), so both the C and the C++ probe are answered here.
+# The header search order is libc++'s first, then CactLibc's (libc++'s headers
+# #include_next the C library's, so a C header placed before them is invisible).
+# Same arrangement as the Mesa port.
+
+[binaries]
+c = 'clang'
+cpp = 'clang++'
+ar = 'ar'
+strip = 'strip'
+objcopy = 'objcopy'
+pkg-config = 'pkg-config'
+
+[built-in options]
+c_args = ['-m64', '-ffreestanding', '-fno-stack-protector', '-nostdlibinc', '-D__CACT__', '-isystem', '@CACTLIBC_INC@', '-isystem', '@LOCALREPO_INC@']
+# -fno-exceptions (upstream's `cpp_eh=none` passes it too); RTTI is left ON —
+# HarfBuzz's options explicitly keep it (its C++ wrappers inherit it).  libc++
+# headers come from the CactLibcxx port (`-nostdinc++` keeps the host's out).
+cpp_args = ['-m64', '-ffreestanding', '-fno-stack-protector', '-nostdlibinc', '-nostdinc++', '-fno-exceptions', '-D__CACT__', '-isystem', '@CACTLIBCXX_INC@', '-isystem', '@CACTLIBCXX_BUILD@', '-isystem', '@CACTLIBC_INC@', '-isystem', '@LOCALREPO_INC@']
+# Honest link probes and the fixed-base shared objects.  HarfBuzz links with the
+# *C* driver (upstream's `chosen_linker = 'c'` — libstdc++ must stay out), but
+# the objects are C++, so libc++.so/libc++abi.so are named in the C link args
+# too.  Every probe *and* the real image goes through build-support/cact-ld: a
+# probe gets -e main, a real image its fixed base, unversioned soname and
+# __dso_handle.  -nostdlib keeps the host libc out.
+c_link_args = ['-nostdlib', '-fuse-ld=@CACT_LD@', '@CACTLIBCXX_SO@', '@CACTLIBCXXABI_SO@', '@CACTLIBC_SO@']
+cpp_link_args = ['-nostdlib', '-fuse-ld=@CACT_LD@', '@CACTLIBCXX_SO@', '@CACTLIBCXXABI_SO@', '@CACTLIBC_SO@']
+
+[properties]
+# pkg-config search path for the *target* only (the port's build-support/pc).
+# Set here, not in the environment, so Meson's dependency() lookups cannot fall
+# through to the *host*'s .pc files (HarfBuzz probes glib/cairo/icu/freetype/
+# graphite2 with `auto` semantics).
+pkg_config_libdir = '@PC_DIR@'
+
+[host_machine]
+# 'linux' so HarfBuzz's POSIX probes answer the Linux way; the host libc still
+# stays out through -nostdlibinc/-nostdinc++ and the explicit -isystem paths.
+system = 'linux'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'

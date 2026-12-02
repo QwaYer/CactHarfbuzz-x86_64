@@ -476,3 +476,54 @@ build_summary = {
 foreach section_title, section : build_summary
   summary(section, bool_yn: true, section: section_title)
 endforeach
+
+# ==============================================================================
+# Everything above is upstream HarfBuzz; this section is the CactOS deployment
+# path (the Cact addition).  `stage` runs Meson's own installer into a throwaway
+# DESTDIR and copies out of it rather than re-listing the hb*.h headers by hand
+# (the header set and the generated hb-version.h all live in that install tree).
+# The libraries land under the *unversioned* soname a consumer records in
+# DT_NEEDED (→ LocalRepo/lib → /usr/lib); cactfs carries no symlinks, so each
+# library is exactly one file, named what ld.so is asked for.
+#
+# HarfBuzz always builds the core `libharfbuzz` and the `libharfbuzz-subset`
+# companion; both are staged (subset is a disjoint image with its own base).
+#
+#   ninja -C build-meson stage
+#   ninja -C build-meson pkg
+
+port_bash = find_program('bash')
+port_python3 = find_program('python3')
+port_meson = find_program('meson')
+port_src = meson.current_source_dir()
+port_build = meson.current_build_dir()
+port_lr_lib = port_src / '..' / 'LocalRepoCactOS-x86_64' / 'lib'
+port_cpkg = port_src / '..' / 'CactPkg-x86_64' / 'tools' / 'cpkg.py'
+port_repo = port_src / 'repo'
+port_pkg_dir = port_src / 'pkg' / 'harfbuzz'
+port_prefix = get_option('prefix')
+
+run_target('stage',
+  command: [port_bash, '-c',
+            'set -e; D="$1"; I="$2"; B="$3"; M="$4"; P="$5"; ' +
+            'root="$B/install-root"; rm -rf "$root"; ' +
+            'DESTDIR="$root" "$M" install -C "$B" --no-rebuild; ' +
+            'pd="$root$P"; ' +
+            'mkdir -p "$D" "$I"; ' +
+            'cp -fL "$pd/lib/libharfbuzz.so" "$D/libharfbuzz.so"; ' +
+            'cp -fL "$pd/lib/libharfbuzz-subset.so" "$D/libharfbuzz-subset.so"; ' +
+            'cp -rf "$pd/include/harfbuzz" "$I/"',
+            'bash', port_lr_lib, port_lr_lib / 'include', port_build,
+            port_meson, port_prefix])
+
+run_target('pkg',
+  command: [port_bash, '-c',
+            'set -e; PD="$1"; PY="$2"; CPKG="$3"; REPO="$4"; D="$5"; I="$6"; ' +
+            'mkdir -p "$REPO"; rm -f "$REPO"/*.cpkg; rm -rf "$PD/payload"; ' +
+            'mkdir -p "$PD/payload/lib" "$PD/payload/include"; ' +
+            'cp -fL "$D/libharfbuzz.so" "$PD/payload/lib/libharfbuzz.so"; ' +
+            'cp -fL "$D/libharfbuzz-subset.so" "$PD/payload/lib/libharfbuzz-subset.so"; ' +
+            'cp -rf "$I/harfbuzz" "$PD/payload/include/"; ' +
+            '"$PY" "$CPKG" build "$PD" --repo "$REPO"; "$PY" "$CPKG" index "$REPO"',
+            'bash', port_pkg_dir, port_python3.full_path(), port_cpkg, port_repo,
+            port_lr_lib, port_lr_lib / 'include'])

@@ -1,0 +1,4 @@
+name: harfbuzz
+version: 11.5.1
+arch: x86_64
+description: HarfBuzz OpenType text shaping engine for CactOS
