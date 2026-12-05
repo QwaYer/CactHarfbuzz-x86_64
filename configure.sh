@@ -35,7 +35,7 @@ libcxxabi_so=$cactlibxx/build-meson/libc++abi.so
 
 # ── sanity ───────────────────────────────────────────────────────────────────
 for d in "$cactlib/include" "$cactlibxx/libcxx/include" "$cactlibxx/build-meson" \
-         "$clibc_so" "$libcxx_so" "$libcxxabi_so"; do
+         "$clibc_so" "$libcxx_so" "$libcxxabi_so" "$libdir/libfreetype.so"; do
   [ -e "$d" ] || { echo "configure.sh: missing $d" >&2
                    echo "  build the sibling port first (see PORTING-x86_64.md)" >&2
                    exit 1; }
@@ -77,11 +77,18 @@ subst "$root/build-support/cact-ld.in" "$root/build-support/bin/cact-ld" \
   "@DSO@=$root/build-support/dso_handle.o"
 chmod +x "$root/build-support/bin/cact-ld"
 
+# pkg-config shim for the FreeType pin (the FreeType integration hb-ft.c needs).
+for tpl in "$root"/build-support/pc/*.pc.in; do
+  base=$(basename "$tpl" .in)
+  subst "$tpl" "$root/build-support/pc/$base" "@LOCALREPO_LIB@=$libdir"
+done
+
 # ── meson setup ──────────────────────────────────────────────────────────────
 # The pinned option set: the core `libharfbuzz` (+ the always-built
-# `libharfbuzz-subset`), shared only.  Every optional backend is off — pango
-# needs the shaper, not the FreeType/GLib/Cairo/ICU/Graphite2 integration (and
-# CactOS has no ICU/Graphite2).  `--prefix=/usr` makes the DESTDIR install tree
+# `libharfbuzz-subset`), shared only.  The FreeType integration is ON — pango
+# builds `hb-ft` (`#include <hb-ft.h>`) and links `hb_ft_font_create`; without it
+# the header and those symbols are absent.  GLib/Cairo/ICU/Graphite2 stay off
+# (CactOS has no ICU/Graphite2).  `--prefix=/usr` makes the DESTDIR install tree
 # (the stage target) land under $root/usr, matching LocalRepo.
 options=(
   --wrap-mode=nodownload
@@ -95,7 +102,7 @@ options=(
   -Dcairo=disabled
   -Dicu=disabled
   -Dgraphite2=disabled
-  -Dfreetype=disabled
+  -Dfreetype=enabled
   -Dchafa=disabled
   -Dfontations=disabled
   --prefix=/usr
