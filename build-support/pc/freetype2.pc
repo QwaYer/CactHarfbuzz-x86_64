@@ -1,0 +1,10 @@
+prefix=/home/qwayer/Projects/LocalRepoCactOS-x86_64/lib
+exec_prefix=${prefix}
+libdir=${prefix}
+includedir=${prefix}/include
+
+Name: FreeType 2
+Description: A free, high-quality, and portable font engine (CactOS port)
+Version: 26.2.20
+Libs: -L${libdir} -lfreetype
+Cflags: -I${includedir}/freetype2
